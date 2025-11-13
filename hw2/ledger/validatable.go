@@ -1,36 +1,42 @@
-package main
+package ledger
 
 import (
-	"errors"
 	"time"
 )
 
-type Validatable interface {
-	Validate() error
-}
-
+// Validate проверяет валидность транзакции
 func (t *Transaction) Validate() error {
 	if t.Amount <= 0 {
-		return errors.New("amount must be positive")
+		return ErrInvalidAmount
 	}
+	
 	if t.Category == "" {
-		return errors.New("category cannot be empty")
+		return ErrInvalidCategory
 	}
-	if t.Date != "" {
-		_, err := time.Parse("2006-01-02", t.Date)
-		if err != nil {
-			return errors.New("date must be in YYYY-MM-DD format")
-		}
+	
+	// Проверяем формат даты (YYYY-MM-DD)
+	_, err := time.Parse("2006-01-02", t.Date)
+	if err != nil {
+		return ErrInvalidDate
 	}
+	
+	// Проверяем тип транзакции
+	if t.Type != "income" && t.Type != "expense" {
+		return ErrInvalidType
+	}
+	
 	return nil
 }
 
+// Validate проверяет валидность бюджета
 func (b *Budget) Validate() error {
 	if b.Limit <= 0 {
-		return errors.New("budget limit must be positive")
+		return ErrInvalidLimit
 	}
+	
 	if b.Category == "" {
-		return errors.New("budget category cannot be empty")
+		return ErrInvalidCategory
 	}
+	
 	return nil
 }

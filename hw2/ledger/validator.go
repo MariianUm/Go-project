@@ -1,13 +1,11 @@
-package main
+package ledger
 
-import "log"
+// Validatable интерфейс для объектов, которые можно валидировать
+type Validatable interface {
+    Validate() error
+}
 
-func CheckValid(v Validatable) error {
-	err := v.Validate()
-	if err != nil {
-		log.Printf("Validation error: %v", err)
-		return err
-	}
-	log.Println("Validation successful")
-	return nil
+// Validate проверяет любой объект, реализующий интерфейс Validatable
+func Validate(v Validatable) error {
+    return v.Validate()
 }

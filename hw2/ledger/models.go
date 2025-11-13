@@ -1,6 +1,19 @@
-package main
+package ledger
 
-import "time"
+import (
+	"errors"
+	"time"
+)
+
+// Ошибки валидации
+var (
+	ErrInvalidAmount   = errors.New("invalid amount")
+	ErrInvalidCategory = errors.New("invalid category")
+	ErrInvalidDate     = errors.New("invalid date")
+	ErrInvalidType     = errors.New("invalid type")
+	ErrInvalidLimit    = errors.New("invalid limit")
+	ErrBudgetExceeded  = errors.New("budget exceeded")
+)
 
 type Transaction struct {
 	ID        string    `json:"id"`
