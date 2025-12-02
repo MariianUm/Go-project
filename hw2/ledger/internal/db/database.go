@@ -1,65 +1,31 @@
 package db
 
 import (
-	"context"
-	"database/sql"
-	"fmt"
-	"log"
-	"os"
-	"time"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
+    "database/sql"
+    "fmt"
+    _ "github.com/lib/pq"
 )
 
-var DB *sql.DB
-
-// InitDB инициализирует подключение к PostgreSQL
-func InitDB() error {
-	dsn := getDSN()
-	
-	var err error
-	DB, err = sql.Open("pgx", dsn)
-	if err != nil {
-		return fmt.Errorf("failed to open database: %w", err)
-	}
-
-	// Настройка пула соединений
-	DB.SetMaxOpenConns(10)
-	DB.SetMaxIdleConns(5)
-	DB.SetConnMaxLifetime(30 * time.Minute)
-
-	// Проверяем подключение
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	if err := DB.PingContext(ctx); err != nil {
-		return fmt.Errorf("failed to ping database: %w", err)
-	}
-
-	log.Println("Successfully connected to PostgreSQL database")
-	return nil
+type Database struct {
+    DB *sql.DB
 }
 
-// getDSN возвращает строку подключения к БД
-func getDSN() string {
-	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
-		return dsn
-	}
+// NewDatabase creates a new database connection
+func NewDatabase(databaseURL string) (*Database, error) {
+    db, err := sql.Open("postgres", databaseURL)
+    if err != nil {
+        return nil, fmt.Errorf("failed to open database: %w", err)
+    }
 
-	host := getEnvOrDefault("DB_HOST", "localhost")
-	port := getEnvOrDefault("DB_PORT", "5432")
-	user := getEnvOrDefault("DB_USER", "postgres")
-	password := getEnvOrDefault("DB_PASS", "postgres")
-	dbname := getEnvOrDefault("DB_NAME", "cashcraft")
-	sslmode := getEnvOrDefault("DB_SSLMODE", "disable")
+    // Test connection
+    if err := db.Ping(); err != nil {
+        return nil, fmt.Errorf("failed to ping database: %w", err)
+    }
 
-	return fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=%s",
-		host, port, user, password, dbname, sslmode)
+    return &Database{DB: db}, nil
 }
 
-func getEnvOrDefault(key, defaultValue string) string {
-	if value := os.Getenv(key); value != "" {
-		return value
-	}
-	return defaultValue
+// Close closes the database connection
+func (d *Database) Close() error {
+    return d.DB.Close()
 }

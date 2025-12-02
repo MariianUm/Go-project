@@ -3,54 +3,69 @@ package pg
 import (
     "context"
     "database/sql"
+    "fmt"
     "github.com/marybecks/hw2/ledger/internal/domain"
-
-    _ "github.com/jackc/pgx/v5/stdlib"
 )
 
-type transactionRepository struct {
+type TransactionRepository struct {
     db *sql.DB
 }
 
-// NewTransactionRepository creates a new PostgreSQL transaction repository
-func NewTransactionRepository(db *sql.DB) domain.TransactionRepository {
-    return &transactionRepository{db: db}
+func NewTransactionRepository(db *sql.DB) *TransactionRepository {
+    return &TransactionRepository{db: db}
 }
 
-func (r *transactionRepository) Create(ctx context.Context, transaction domain.Transaction) error {
-    query := `INSERT INTO expenses (amount, category, description, date) VALUES ($1, $2, $3, $4) RETURNING id`
-    return r.db.QueryRowContext(ctx, query, transaction.Amount, transaction.Category, transaction.Description, transaction.Date).Scan(&transaction.ID)
-}
-
-func (r *transactionRepository) FindAll(ctx context.Context) ([]domain.Transaction, error) {
-    query := `SELECT id, amount, category, description, date FROM expenses ORDER BY date DESC, id DESC`
+// GetCategories returns distinct categories from transactions
+func (r *TransactionRepository) GetCategories(ctx context.Context) ([]string, error) {
+    query := `SELECT DISTINCT category FROM transactions`
     
     rows, err := r.db.QueryContext(ctx, query)
     if err != nil {
-        return nil, err
+        return nil, fmt.Errorf("failed to get categories: %w", err)
     }
     defer rows.Close()
 
-    var transactions []domain.Transaction
+    var categories []string
     for rows.Next() {
-        var transaction domain.Transaction
-        if err := rows.Scan(&transaction.ID, &transaction.Amount, &transaction.Category, &transaction.Description, &transaction.Date); err != nil {
+        var category string
+        if err := rows.Scan(&category); err != nil {
             return nil, err
         }
-        transactions = append(transactions, transaction)
+        categories = append(categories, category)
     }
-    
-    return transactions, nil
+
+    return categories, nil
 }
 
-func (r *transactionRepository) SumAmountByCategory(ctx context.Context, category string) (float64, error) {
-    query := `SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE category = $1`
+// GetSumByCategory calculates total amount for a category in period
+func (r *TransactionRepository) GetSumByCategory(ctx context.Context, category, from, to string) (float64, error) {
+    query := `SELECT COALESCE(SUM(amount), 0) FROM transactions 
+              WHERE category = $1 AND date BETWEEN $2 AND $3`
     
     var total float64
-    err := r.db.QueryRowContext(ctx, query, category).Scan(&total)
+    err := r.db.QueryRowContext(ctx, query, category, from, to).Scan(&total)
     if err != nil {
-        return 0, err
+        return 0, fmt.Errorf("failed to get sum for category %s: %w", category, err)
+    }
+
+    return total, nil
+}
+
+// Create transaction method (existing)
+func (r *TransactionRepository) Create(ctx context.Context, transaction *domain.Transaction) error {
+    query := `INSERT INTO transactions (amount, category, description, date) 
+              VALUES ($1, $2, $3, $4) RETURNING id, created_at`
+    
+    err := r.db.QueryRowContext(ctx, query,
+        transaction.Amount,
+        transaction.Category,
+        transaction.Description,
+        transaction.Date,
+    ).Scan(&transaction.ID, &transaction.CreatedAt)
+    
+    if err != nil {
+        return fmt.Errorf("failed to create transaction: %w", err)
     }
     
-    return total, nil
+    return nil
 }

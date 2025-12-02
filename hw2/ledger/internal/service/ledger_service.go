@@ -2,72 +2,117 @@ package service
 
 import (
     "context"
-    "github.com/marybecks/hw2/ledger/internal/domain"
+    "fmt"
+    "log"
+    "sync"
+    "time"
 )
 
-// LedgerService defines the application service interface
-type LedgerService interface {
-    SetBudget(ctx context.Context, budget domain.Budget) error
-    ListBudgets(ctx context.Context) ([]domain.Budget, error)
-    AddTransaction(ctx context.Context, transaction domain.Transaction) error
-    ListTransactions(ctx context.Context) ([]domain.Transaction, error)
+type TransactionRepository interface {
+    GetCategories(ctx context.Context) ([]string, error)
+    GetSumByCategory(ctx context.Context, category, from, to string) (float64, error)
 }
 
-type ledgerService struct {
-    budgetRepo     domain.BudgetRepository
-    transactionRepo domain.TransactionRepository
+type BudgetRepository interface {
+    // Add methods as needed
 }
 
-// NewLedgerService creates a new ledger service
-func NewLedgerService(
-    budgetRepo domain.BudgetRepository,
-    transactionRepo domain.TransactionRepository,
-) LedgerService {
-    return &ledgerService{
-        budgetRepo:     budgetRepo,
+type LedgerService struct {
+    transactionRepo TransactionRepository
+    budgetRepo      BudgetRepository
+}
+
+func NewLedgerService(transactionRepo TransactionRepository, budgetRepo BudgetRepository) *LedgerService {
+    return &LedgerService{
         transactionRepo: transactionRepo,
+        budgetRepo:      budgetRepo,
     }
 }
 
-func (s *ledgerService) SetBudget(ctx context.Context, budget domain.Budget) error {
-    if err := budget.Validate(); err != nil {
-        return domain.ErrValidation
-    }
-    return s.budgetRepo.CreateOrUpdate(ctx, budget)
-}
-
-func (s *ledgerService) ListBudgets(ctx context.Context) ([]domain.Budget, error) {
-    return s.budgetRepo.FindAll(ctx)
-}
-
-func (s *ledgerService) AddTransaction(ctx context.Context, transaction domain.Transaction) error {
-    // Validate transaction
-    if err := transaction.Validate(); err != nil {
-        return domain.ErrValidation
-    }
-
-    // Check budget constraints
-    budget, err := s.budgetRepo.FindByCategory(ctx, transaction.Category)
+// GenerateSummaryReport calculates category summaries concurrently
+func (s *LedgerService) GenerateSummaryReport(ctx context.Context, from, to string) (map[string]float64, error) {
+    // Get all categories
+    categories, err := s.transactionRepo.GetCategories(ctx)
     if err != nil {
-        return err
+        return nil, fmt.Errorf("failed to get categories: %w", err)
     }
 
-    // If budget exists, check if transaction would exceed it
-    if budget != nil {
-        spent, err := s.transactionRepo.SumAmountByCategory(ctx, transaction.Category)
+    // Start heartbeat
+    stopHeartbeat := s.startHeartbeat(ctx)
+    defer stopHeartbeat()
+
+    // Prepare for concurrent processing
+    var wg sync.WaitGroup
+    results := make(map[string]float64)
+    var mu sync.Mutex
+    errors := make(chan error, len(categories))
+
+    // Process each category in separate goroutine
+    for _, category := range categories {
+        wg.Add(1)
+        go func(cat string) {
+            defer wg.Done()
+
+            // Check if context was cancelled
+            select {
+            case <-ctx.Done():
+                return
+            default:
+                // Continue processing
+            }
+
+            total, err := s.transactionRepo.GetSumByCategory(ctx, cat, from, to)
+            if err != nil {
+                errors <- fmt.Errorf("category %s: %w", cat, err)
+                return
+            }
+
+            mu.Lock()
+            results[cat] = total
+            mu.Unlock()
+        }(category)
+    }
+
+    // Wait for all goroutines to complete
+    wg.Wait()
+    close(errors)
+
+    // Check for errors
+    for err := range errors {
         if err != nil {
-            return err
-        }
-
-        if spent+transaction.Amount > budget.LimitAmount {
-            return domain.ErrBudgetExceeded
+            return nil, err
         }
     }
 
-    // Create transaction
-    return s.transactionRepo.Create(ctx, transaction)
+    // Check if context was cancelled during processing
+    if ctx.Err() != nil {
+        return nil, ctx.Err()
+    }
+
+    return results, nil
 }
 
-func (s *ledgerService) ListTransactions(ctx context.Context) ([]domain.Transaction, error) {
-    return s.transactionRepo.FindAll(ctx)
+// startHeartbeat starts a ticker that logs progress
+func (s *LedgerService) startHeartbeat(ctx context.Context) func() {
+    ticker := time.NewTicker(300 * time.Millisecond)
+    done := make(chan bool)
+
+    go func() {
+        for {
+            select {
+            case <-ticker.C:
+                log.Println("💓 Heartbeat: Calculating report...")
+            case <-done:
+                return
+            case <-ctx.Done():
+                log.Println("💓 Heartbeat: Stopped due to context cancellation")
+                return
+            }
+        }
+    }()
+
+    return func() {
+        ticker.Stop()
+        done <- true
+    }
 }

@@ -27,6 +27,12 @@ type Transaction struct {
     CreatedAt   time.Time `json:"created_at"`
 }
 
+// CategorySummary represents summary for a category
+type CategorySummary struct {
+    Category string  `json:"category"`
+    Total    float64 `json:"total"`
+}
+
 // Validate validates budget fields
 func (b Budget) Validate() error {
     if b.Category == "" {

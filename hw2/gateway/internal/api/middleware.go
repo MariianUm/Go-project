@@ -1,38 +1,24 @@
 package api
 
 import (
-    "fmt"
+    "context"
     "net/http"
     "time"
 )
 
-// LoggerMiddleware логирует информацию о запросах
-func LoggerMiddleware(next http.Handler) http.Handler {
-    return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-        start := time.Now()
-        
-        // Создаем обертку для ResponseWriter для захвата статуса
-        wrapped := &responseWriter{w, http.StatusOK}
-        
-        next.ServeHTTP(wrapped, r)
-        
-        duration := time.Since(start)
-        fmt.Printf("[%s] %s %s %d %v\n", 
-            time.Now().Format("2006-01-02 15:04:05"),
-            r.Method, 
-            r.URL.Path, 
-            wrapped.status,
-            duration)
-    })
-}
+// TimeoutMiddleware creates a middleware that sets timeout for requests
+func TimeoutMiddleware(timeout time.Duration) func(http.Handler) http.Handler {
+    return func(next http.Handler) http.Handler {
+        return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+            // Create context with timeout
+            ctx, cancel := context.WithTimeout(r.Context(), timeout)
+            defer cancel()
 
-// responseWriter обертка для захвата статуса ответа
-type responseWriter struct {
-    http.ResponseWriter
-    status int
-}
+            // Create new request with timeout context
+            r = r.WithContext(ctx)
 
-func (rw *responseWriter) WriteHeader(code int) {
-    rw.status = code
-    rw.ResponseWriter.WriteHeader(code)
+            // Proceed with request handling
+            next.ServeHTTP(w, r)
+        })
+    }
 }
