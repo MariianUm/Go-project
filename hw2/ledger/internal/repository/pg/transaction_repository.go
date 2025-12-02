@@ -4,6 +4,7 @@ import (
     "context"
     "database/sql"
     "fmt"
+    "log"
     "github.com/marybecks/hw2/ledger/internal/domain"
 )
 
@@ -51,7 +52,7 @@ func (r *TransactionRepository) GetSumByCategory(ctx context.Context, category, 
     return total, nil
 }
 
-// Create transaction method (existing)
+// Create transaction method
 func (r *TransactionRepository) Create(ctx context.Context, transaction *domain.Transaction) error {
     query := `INSERT INTO transactions (amount, category, description, date) 
               VALUES ($1, $2, $3, $4) RETURNING id, created_at`
@@ -68,4 +69,36 @@ func (r *TransactionRepository) Create(ctx context.Context, transaction *domain.
     }
     
     return nil
+}
+
+// CheckBudget проверяет, не превышен ли бюджет для категории
+func (r *TransactionRepository) CheckBudget(ctx context.Context, category string, amount float64) (bool, error) {
+    query := `SELECT 
+        COALESCE(SUM(t.amount), 0) as spent,
+        COALESCE(b.limit_amount, 0) as budget_limit
+    FROM transactions t
+    LEFT JOIN budgets b ON t.category = b.category
+    WHERE t.category = $1
+    GROUP BY b.limit_amount`
+    
+    var spent, limit float64
+    err := r.db.QueryRowContext(ctx, query, category).Scan(&spent, &limit)
+    
+    if err != nil && err != sql.ErrNoRows {
+        return false, fmt.Errorf("failed to check budget: %w", err)
+    }
+    
+    // Если бюджет не установлен, всегда разрешаем
+    if limit == 0 {
+        return true, nil
+    }
+    
+    // Проверяем, не превысит ли новая транзакция бюджет
+    return (spent + amount) <= limit, nil
+}
+
+// BulkCreate создает несколько транзакций (для простоты, но мы будем использовать worker pool)
+func (r *TransactionRepository) BulkCreate(ctx context.Context, transactions []domain.Transaction) (int64, []domain.ImportError, error) {
+    // Этот метод не будет использоваться в worker pool, оставляем для совместимости
+    return 0, nil, nil
 }

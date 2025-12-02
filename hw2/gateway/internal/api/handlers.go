@@ -1,12 +1,14 @@
 package api
 
 import (
+    "bytes"
     "context"
     "encoding/json"
     "fmt"
     "io"
     "log"
     "net/http"
+    "strconv"
     "time"
 )
 
@@ -32,13 +34,11 @@ func (h *Handler) GetSummaryReport(w http.ResponseWriter, r *http.Request) {
     from := r.URL.Query().Get("from")
     to := r.URL.Query().Get("to")
 
-    // Validate parameters
     if from == "" || to == "" {
         h.sendError(w, "Parameters 'from' and 'to' are required", http.StatusBadRequest)
         return
     }
 
-    // Validate date format (basic validation)
     if !isValidDate(from) || !isValidDate(to) {
         h.sendError(w, "Invalid date format. Use YYYY-MM-DD", http.StatusBadRequest)
         return
@@ -46,7 +46,6 @@ func (h *Handler) GetSummaryReport(w http.ResponseWriter, r *http.Request) {
 
     log.Printf("📊 Generating report from %s to %s", from, to)
 
-    // Create request to ledger service
     ledgerURL := fmt.Sprintf("%s/reports/summary?from=%s&to=%s", 
         h.ledgerServiceURL, from, to)
     
@@ -56,10 +55,8 @@ func (h *Handler) GetSummaryReport(w http.ResponseWriter, r *http.Request) {
         return
     }
 
-    // Execute request
     resp, err := h.client.Do(req)
     if err != nil {
-        // Check if error is due to context cancellation/timeout
         if r.Context().Err() == context.DeadlineExceeded {
             log.Println("⏰ Request timeout from gateway")
             h.sendError(w, "Request timeout", http.StatusGatewayTimeout)
@@ -71,7 +68,6 @@ func (h *Handler) GetSummaryReport(w http.ResponseWriter, r *http.Request) {
     }
     defer resp.Body.Close()
 
-    // Handle ledger service response
     if resp.StatusCode != http.StatusOK {
         body, _ := io.ReadAll(resp.Body)
         log.Printf("⚠️ Ledger service error: %d - %s", resp.StatusCode, string(body))
@@ -79,14 +75,85 @@ func (h *Handler) GetSummaryReport(w http.ResponseWriter, r *http.Request) {
         return
     }
 
-    // Forward successful response
     w.Header().Set("Content-Type", "application/json")
     w.WriteHeader(http.StatusOK)
     
-    // Copy response body
     _, err = io.Copy(w, resp.Body)
     if err != nil {
         h.sendError(w, "Failed to write response", http.StatusInternalServerError)
+    }
+}
+
+// BulkImport handles bulk import of transactions
+func (h *Handler) BulkImport(w http.ResponseWriter, r *http.Request) {
+    // Parse workers parameter
+    workersStr := r.URL.Query().Get("workers")
+    workers := 3 // Default value
+    if workersStr != "" {
+        if w, err := strconv.Atoi(workersStr); err == nil && w > 0 {
+            workers = w
+        }
+    }
+
+    // Read request body
+    body, err := io.ReadAll(r.Body)
+    if err != nil {
+        h.sendError(w, "Failed to read request body", http.StatusBadRequest)
+        return
+    }
+    defer r.Body.Close()
+
+    // Validate JSON is an array
+    if len(body) == 0 {
+        h.sendError(w, "Empty request body", http.StatusBadRequest)
+        return
+    }
+
+    // Basic JSON validation
+    if !json.Valid(body) {
+        h.sendError(w, "Invalid JSON format", http.StatusBadRequest)
+        return
+    }
+
+    log.Printf("📦 Bulk import request: %d bytes, %d workers", len(body), workers)
+
+    // Forward request to ledger service
+    ledgerURL := fmt.Sprintf("%s/transactions/bulk?workers=%d", h.ledgerServiceURL, workers)
+    
+    req, err := http.NewRequestWithContext(r.Context(), "POST", ledgerURL, bytes.NewReader(body))
+    if err != nil {
+        h.sendError(w, "Failed to create request", http.StatusInternalServerError)
+        return
+    }
+    
+    req.Header.Set("Content-Type", "application/json")
+
+    resp, err := h.client.Do(req)
+    if err != nil {
+        if r.Context().Err() == context.DeadlineExceeded {
+            log.Println("⏰ Bulk import timeout")
+            h.sendError(w, "Request timeout", http.StatusGatewayTimeout)
+        } else {
+            log.Printf("❌ Failed to process bulk import: %v", err)
+            h.sendError(w, "Failed to process bulk import: "+err.Error(), http.StatusInternalServerError)
+        }
+        return
+    }
+    defer resp.Body.Close()
+
+    // Read response from ledger
+    respBody, err := io.ReadAll(resp.Body)
+    if err != nil {
+        h.sendError(w, "Failed to read ledger response", http.StatusInternalServerError)
+        return
+    }
+
+    // Forward the response with the same status code
+    w.Header().Set("Content-Type", "application/json")
+    w.WriteHeader(resp.StatusCode)
+    
+    if _, err := w.Write(respBody); err != nil {
+        log.Printf("Failed to write response: %v", err)
     }
 }
 
@@ -104,7 +171,6 @@ func isValidDate(date string) bool {
     if len(date) != 10 {
         return false
     }
-    // Simple format check
     _, err := time.Parse("2006-01-02", date)
     return err == nil
 }

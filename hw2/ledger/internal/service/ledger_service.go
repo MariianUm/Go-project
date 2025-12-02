@@ -6,11 +6,15 @@ import (
     "log"
     "sync"
     "time"
+    "github.com/marybecks/hw2/ledger/internal/domain"
+    "github.com/marybecks/hw2/ledger/internal/service/bulk"
 )
 
 type TransactionRepository interface {
     GetCategories(ctx context.Context) ([]string, error)
     GetSumByCategory(ctx context.Context, category, from, to string) (float64, error)
+    Create(ctx context.Context, transaction *domain.Transaction) error
+    CheckBudget(ctx context.Context, category string, amount float64) (bool, error)
 }
 
 type BudgetRepository interface {
@@ -20,12 +24,14 @@ type BudgetRepository interface {
 type LedgerService struct {
     transactionRepo TransactionRepository
     budgetRepo      BudgetRepository
+    bulkImporter    *bulk.BulkImporter
 }
 
 func NewLedgerService(transactionRepo TransactionRepository, budgetRepo BudgetRepository) *LedgerService {
     return &LedgerService{
         transactionRepo: transactionRepo,
         budgetRepo:      budgetRepo,
+        bulkImporter:    bulk.NewBulkImporter(transactionRepo),
     }
 }
 
@@ -90,6 +96,11 @@ func (s *LedgerService) GenerateSummaryReport(ctx context.Context, from, to stri
     }
 
     return results, nil
+}
+
+// BulkImport транзакций с использованием worker pool
+func (s *LedgerService) BulkImport(ctx context.Context, transactions []domain.Transaction, workers int) domain.ImportResult {
+    return s.bulkImporter.Import(ctx, transactions, workers)
 }
 
 // startHeartbeat starts a ticker that logs progress

@@ -33,6 +33,45 @@ type CategorySummary struct {
     Total    float64 `json:"total"`
 }
 
+// ImportResult represents result of bulk import
+type ImportResult struct {
+    Accepted int64          `json:"accepted"`
+    Rejected int64          `json:"rejected"`
+    Errors   []ImportError  `json:"errors"`
+}
+
+// ImportError represents error for specific transaction in bulk import
+type ImportError struct {
+    Index   int    `json:"index"`
+    Error   string `json:"error"`
+}
+
+// Job represents a transaction processing job
+type Job struct {
+    Index       int
+    Transaction Transaction
+}
+
+// Result represents result of processing a job
+type Result struct {
+    Index int
+    Error error
+}
+
+// Validate validates transaction fields
+func (t Transaction) Validate() error {
+    if t.Category == "" {
+        return errors.New("category is required")
+    }
+    if t.Amount <= 0 {
+        return errors.New("amount must be positive")
+    }
+    if t.Date == "" {
+        return errors.New("date is required")
+    }
+    return nil
+}
+
 // Validate validates budget fields
 func (b Budget) Validate() error {
     if b.Category == "" {
