@@ -1,0 +1,71 @@
+services:
+  # PostgreSQL база данных
+  postgres:
+    image: postgres:15-alpine
+    container_name: cashcraft-postgres
+    restart: always
+    environment:
+      POSTGRES_USER: cashcraft_user
+      POSTGRES_PASSWORD: cashcraft_password
+      POSTGRES_DB: cashcraft
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./ledger/migrations:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cashcraft_user -d cashcraft"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - cashcraft-network
+
+  # Gateway сервис
+  gateway:
+    build:
+      context: ./gateway
+      dockerfile: Dockerfile
+    container_name: cashcraft-gateway
+    ports:
+      - "8080:8080"
+    environment:
+      DATABASE_URL: "postgres://cashcraft_user:cashcraft_password@postgres:5432/cashcraft?sslmode=disable"
+      LEDGER_URL: "http://ledger:8080"
+      REQUEST_TIMEOUT: "10s"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - cashcraft-network
+
+  # Ledger сервис
+  ledger:
+    build:
+      context: ./ledger
+      dockerfile: Dockerfile
+    container_name: cashcraft-ledger
+    ports:
+      - "8081:8080"
+    environment:
+      DATABASE_URL: "postgres://cashcraft_user:cashcraft_password@postgres:5432/cashcraft?sslmode=disable"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - cashcraft-network
+
+volumes:
+  postgres_data:
+    driver: local
+
+networks:
+  cashcraft-network:
+    driver: bridge
