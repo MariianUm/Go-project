@@ -1,0 +1,10 @@
+# Игнорируем временные файлы
+*_hw*.go
+*_temp.go
+simple_*.go
+run.go
+*.backup
+*.test
+*.log
+.env
+.git/

@@ -1,0 +1,28 @@
+# Docker
+*.env
+.env.local
+docker-compose.override.yml
+
+# Go
+bin/
+vendor/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Логи и временные файлы
+*.log
+*.tmp
+*.backup
+
+# Базы данных
+*.db
+*.sqlite
