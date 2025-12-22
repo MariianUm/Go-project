@@ -1,4 +1,4 @@
-const BASE_URL = "https://d801dd73aea347.lhr.life";
+const BASE_URL = "https://mariian-finance.loca.lt";
 
 function onOpen() {
   const ui = SpreadsheetApp.getUi();
@@ -34,7 +34,17 @@ function registerUser() {
       'muteHttpExceptions': true
     };
     const response = UrlFetchApp.fetch(BASE_URL + "/register", options);
-    ui.alert("Ответ сервера: " + response.getContentText());
+    
+    try {
+      const json = JSON.parse(response.getContentText());
+      if (json.userId) {
+        ui.alert("Успешная регистрация! User ID: " + json.userId);
+      } else {
+        ui.alert("Ответ сервера: " + response.getContentText());
+      }
+    } catch (parseErr) {
+      ui.alert("Ответ сервера: " + response.getContentText());
+    }
   } catch (e) {
     ui.alert("Ошибка соединения: " + e.message);
   }
@@ -66,7 +76,7 @@ function loginUser() {
 
       if (json.token) {
         PropertiesService.getScriptProperties().setProperty('JWT_TOKEN', json.token);
-        ui.alert("Успешный вход!");
+        ui.alert("Успешный вход! Токен сохранен.");
       } else {
         ui.alert("Ошибка входа: " + response.getContentText());
       }
@@ -122,7 +132,7 @@ function sendTransaction() {
     try {
       json = JSON.parse(textResponse);
     } catch (e) {
-      sheet.getRange(row, 4).setValue("Ошибка сети");
+      sheet.getRange(row, 4).setValue("Ошибка сети: " + textResponse);
       return;
     }
 
@@ -172,10 +182,11 @@ function getReport() {
 
     const json = JSON.parse(response.getContentText());
 
+    // ИСПРАВЛЕНО: byCategory вместо by_category
+    const cats = json.byCategory || {};
     let msg = "ВАШИ ТРАТЫ:\n\n";
     let total = 0;
 
-    const cats = json.by_category || {};
     for (let key in cats) {
       msg += key + ": " + cats[key] + " руб.\n";
       total += cats[key];
@@ -200,41 +211,74 @@ function setBudget() {
   
   if (!cat || !limit) return;
 
-  const payload = { category: cat, limit_amount: parseFloat(limit) };
+  // ИСПРАВЛЕНО: limitAmount вместо limit_amount
+  const payload = { category: cat, limitAmount: parseFloat(limit) };
   
   const options = {
     'method': 'post',
-    'headers': { 'Authorization': token, 'ngrok-skip-browser-warning': 'true' },
+    'headers': { 
+      'Authorization': token, 
+      'ngrok-skip-browser-warning': 'true' 
+    },
     'contentType': 'application/json',
-    'payload': JSON.stringify(payload)
+    'payload': JSON.stringify(payload),
+    'muteHttpExceptions': true
   };
 
-  UrlFetchApp.fetch(BASE_URL + "/set_budget", options);
-  ui.alert("Бюджет установлен!");
+  try {
+    const response = UrlFetchApp.fetch(BASE_URL + "/set_budget", options);
+    const json = JSON.parse(response.getContentText());
+    
+    if (response.getResponseCode() === 200 && json.success === true) {
+      ui.alert("Бюджет установлен!");
+    } else {
+      ui.alert("Ошибка: " + (json.message || response.getContentText()));
+    }
+  } catch (e) {
+    ui.alert("Ошибка соединения: " + e.message);
+  }
 }
 
 function getBudgets() {
   const ui = SpreadsheetApp.getUi();
   const token = PropertiesService.getScriptProperties().getProperty('JWT_TOKEN');
-  if (!token) return;
+  if (!token) {
+    ui.alert("Сначала войдите в систему!");
+    return;
+  }
 
   const options = {
     'method': 'get',
-    'headers': { 'Authorization': token, 'ngrok-skip-browser-warning': 'true' }
+    'headers': { 
+      'Authorization': token, 
+      'ngrok-skip-browser-warning': 'true' 
+    },
+    'muteHttpExceptions': true
   };
   
-  const resp = UrlFetchApp.fetch(BASE_URL + "/get_budgets", options);
-  const json = JSON.parse(resp.getContentText());
-  
-  let msg = "БЮДЖЕТЫ:\n";
-  if (json.budgets) {
-    json.budgets.forEach(b => {
-      msg += `${b.category}: ${b.limit_amount} р.\n`;
-    });
-  } else {
-    msg += "Нет бюджетов";
+  try {
+    const response = UrlFetchApp.fetch(BASE_URL + "/get_budgets", options);
+    
+    if (response.getResponseCode() !== 200) {
+      ui.alert("Ошибка: " + response.getContentText());
+      return;
+    }
+    
+    const json = JSON.parse(response.getContentText());
+    
+    let msg = "БЮДЖЕТЫ:\n";
+    if (json.budgets && json.budgets.length > 0) {
+      json.budgets.forEach(b => {
+        // ИСПРАВЛЕНО: limitAmount вместо limit_amount
+        msg += `${b.category}: ${b.limitAmount} р.\n`;
+      });
+    } else {
+      msg += "Нет бюджетов";
+    }
+    ui.alert(msg);
+  } catch (e) {
+    ui.alert("Ошибка соединения: " + e.message);
   }
-  ui.alert(msg);
 }
 
 function logoutUser() {
@@ -244,16 +288,28 @@ function logoutUser() {
 
   const options = {
     'method': 'post',
-    'headers': { 'Authorization': token, 'ngrok-skip-browser-warning': 'true' }
+    'headers': { 
+      'Authorization': token, 
+      'ngrok-skip-browser-warning': 'true' 
+    },
+    'muteHttpExceptions': true
   };
   
   try {
-    UrlFetchApp.fetch(BASE_URL + "/logout", options);
+    const response = UrlFetchApp.fetch(BASE_URL + "/logout", options);
     
-    PropertiesService.getScriptProperties().deleteProperty('JWT_TOKEN');
-    
-    ui.alert("Вы успешно вышли. Старый токен больше не сработает.");
+    try {
+      const json = JSON.parse(response.getContentText());
+      if (json.success === true) {
+        PropertiesService.getScriptProperties().deleteProperty('JWT_TOKEN');
+        ui.alert("Вы успешно вышли. Старый токен больше не сработает.");
+      } else {
+        ui.alert("Ошибка выхода: " + (json.message || response.getContentText()));
+      }
+    } catch (parseErr) {
+      ui.alert("Ответ сервера: " + response.getContentText());
+    }
   } catch (e) {
-    ui.alert("Ошибка выхода: " + e.message);
+    ui.alert("Ошибка соединения: " + e.message);
   }
 }
