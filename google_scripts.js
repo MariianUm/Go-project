@@ -1,5 +1,4 @@
-// 🔴 ВНИМАНИЕ: ЗАМЕНИТЕ ЭТОТ URL НА СВОЙ КОГДА БУДЕТЕ РАЗВЕРТЫВАТЬ!
-const BASE_URL = "https://YOUR-NGROK-URL.ngrok-free.dev";
+const BASE_URL = "https://d801dd73aea347.lhr.life";
 
 function onOpen() {
   const ui = SpreadsheetApp.getUi();
