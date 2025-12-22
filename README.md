@@ -113,25 +113,6 @@ curl -X GET http://localhost:8080/report \
 GOOGLE APPS SCRIPT
 В файле google_scrips.js находится скрипт для интеграции с Google Sheets.
 
-ВАЖНО: Google Apps Script не может подключиться к localhost!
-Для работы нужен публичный URL (ngrok, Cloudflare Tunnel или публичный сервер).
-
-Установка:
-Установите ngrok: https://ngrok.com/download
-
-Запустите: ngrok http 8080
-
-Скопируйте публичный URL из вывода ngrok (например: https://abc123.ngrok-free.dev)
-
-Открыть Google таблицу
-
-Расширения → Apps Script
-
-Скопировать код из google_scrips.js
-
-Изменить API_URL на ваш ngrok URL
-
-Сохранить (Ctrl+S) и перезагрузить таблицу
 
 Создание пользователя (перед первым входом):
 bash
