@@ -98,7 +98,31 @@ func main() {
 		log.Fatal(err)
 	}
 
-	db.Exec(`CREATE TABLE IF NOT EXISTS users (id SERIAL PRIMARY KEY, email TEXT UNIQUE, password_hash TEXT)`)
+	// Добавляем ожидание подключения к базе данных
+	for i := 0; i < 10; i++ {
+		if err := db.Ping(); err == nil {
+			break
+		}
+		log.Printf("Waiting for database... attempt %d", i+1)
+		time.Sleep(2 * time.Second)
+	}
+
+	// Проверяем окончательное подключение
+	if err := db.Ping(); err != nil {
+		log.Fatal("Failed to connect to database after retries:", err)
+	}
+
+	// Создаем таблицу
+	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS users (
+		id SERIAL PRIMARY KEY, 
+		email TEXT UNIQUE, 
+		password_hash TEXT
+	)`)
+	if err != nil {
+		log.Fatal("Failed to create users table:", err)
+	}
+
+	log.Println("Users table created/verified")
 
 	redisAddr := os.Getenv("REDIS_ADDR")
 	if redisAddr == "" {
