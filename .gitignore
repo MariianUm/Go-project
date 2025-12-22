@@ -1,16 +1,21 @@
-# Docker
-*.env
-.env.local
-docker-compose.override.yml
-
-# Go
-bin/
-vendor/
+# Binaries
 *.exe
 *.exe~
 *.dll
 *.so
 *.dylib
+
+# Test binary
+*.test
+
+# Output
+*.out
+/bin/
+/tmp/
+
+# Go
+vendor/
+go.sum
 
 # IDE
 .vscode/
@@ -18,11 +23,10 @@ vendor/
 *.swp
 *.swo
 
-# Логи и временные файлы
-*.log
-*.tmp
-*.backup
+# OS
+.DS_Store
+Thumbs.db
 
-# Базы данных
-*.db
-*.sqlite
+# Protobuf generated files
+proto/pb_auth/*.pb.go
+proto/pb_ledger/*.pb.go

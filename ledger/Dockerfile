@@ -1,12 +1,8 @@
-FROM golang:1.21-alpine AS builder
+FROM golang:1.24-alpine
 WORKDIR /app
-COPY go.mod go.sum ./
+COPY go.mod ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -o /app/ledger-server ./cmd/ledger-server
-FROM alpine:latest
-RUN apk --no-cache add ca-certificates
-WORKDIR /root/
-COPY --from=builder /app/ledger-server .
+RUN go build -o ledger-service ./ledger/main.go
 EXPOSE 50052
-CMD ["./ledger-server"]
+CMD ["./ledger-service"]

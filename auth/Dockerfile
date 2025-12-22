@@ -1,12 +1,8 @@
-FROM golang:1.21-alpine AS builder
+FROM golang:1.24-alpine
 WORKDIR /app
-COPY go.mod go.sum ./
+COPY go.mod ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -o /app/auth-server ./cmd/auth-server
-FROM alpine:latest
-RUN apk --no-cache add ca-certificates
-WORKDIR /root/
-COPY --from=builder /app/auth-server .
+RUN go build -o auth-service ./auth/main.go
 EXPOSE 50051
-CMD ["./auth-server"]
+CMD ["./auth-service"]
