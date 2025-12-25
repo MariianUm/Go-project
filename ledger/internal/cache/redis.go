@@ -69,3 +69,16 @@ func (r *RedisClient) InvalidateBudgets(ctx context.Context, userID int64) {
 	r.Client.Del(ctx, key)
 	fmt.Println("Cache INVALIDATED for budgets user", userID)
 }
+
+// InvalidateReport - удаляет кэш отчета
+func (r *RedisClient) InvalidateReport(ctx context.Context, userID int64) error {
+    key := fmt.Sprintf("report:%d", userID)
+    
+    if err := r.Client.Del(ctx, key).Err(); err != nil {
+        log.Printf("ERROR: failed to invalidate cache for key %s: %v", key, err)
+        return fmt.Errorf("redis del failed for key %s: %w", key, err)
+    }
+    
+    log.Printf("INFO: Cache invalidated for report user %d", userID)
+    return nil
+}

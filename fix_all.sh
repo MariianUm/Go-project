@@ -1,12 +1,12 @@
 #!/bin/bash
 
-echo "🔧 Исправление всех файлов..."
+echo "Исправление всех файлов..."
 
-# 1. Проверим структуру
+
 echo "1. Проверка структуры..."
 mkdir -p proto/pb_auth proto/pb_ledger ledger/internal/cache
 
-# 2. Перепишем gateway/main.go с правильными импортами
+
 echo "2. Исправление gateway/main.go..."
 cat > gateway/main.go << 'GATEWAY_EOF'
 package main
@@ -188,7 +188,6 @@ func getBudgetsHandler(w http.ResponseWriter, r *http.Request) {
 }
 GATEWAY_EOF
 
-# 3. Перепишем auth/main.go
 echo "3. Исправление auth/main.go..."
 cat > auth/main.go << 'AUTH_EOF'
 package main
@@ -253,7 +252,18 @@ func (s *server) Login(ctx context.Context, req *pb.LoginRequest) (*pb.LoginResp
 }
 
 func (s *server) Validate(ctx context.Context, req *pb.ValidateRequest) (*pb.ValidateResponse, error) {
-	exists, _ := s.redis.Exists(ctx, "blacklist:"+req.Token).Result()
+	exists, err := s.redis.Exists(ctx, "blacklist:"+req.Token).Result()
+	if err != nil {
+		log.Printf("Redis error checking blacklist for token %s: %v", req.Token[:10]+"...", err)
+		return &pb.ValidateResponse{
+			Valid: false,
+			Error: "Redis unavailable - token rejected for safety",
+		}, nil
+		
+		// Вариант Б: Возвращаем ошибку наружу
+		// return nil, fmt.Errorf("redis unavailable: %w", err)
+	}
+	
 	if exists > 0 {
 		return &pb.ValidateResponse{Valid: false}, nil
 	}
@@ -308,7 +318,6 @@ func main() {
 }
 AUTH_EOF
 
-# 4. Перепишем ledger/main.go
 echo "4. Исправление ledger/main.go..."
 cat > ledger/main.go << 'LEDGER_EOF'
 package main
@@ -470,7 +479,6 @@ func main() {
 }
 LEDGER_EOF
 
-# 5. Перепишем ledger/internal/cache/redis.go
 echo "5. Исправление ledger/internal/cache/redis.go..."
 cat > ledger/internal/cache/redis.go << 'CACHE_EOF'
 package cache
@@ -501,52 +509,97 @@ func NewRedisClient(addr string) (*RedisClient, error) {
 }
 
 func (r *RedisClient) GetReport(ctx context.Context, userID int64) (map[string]float64, error) {
-	val, err := r.Client.Get(ctx, fmt.Sprintf("report:%d", userID)).Result()
+	key := fmt.Sprintf("report:%d", userID)
+	val, err := r.Client.Get(ctx, key).Result()
+	
 	if err == redis.Nil {
-		return nil, nil
+		return nil, nil // Ключа нет - это нормально
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("redis get failed for key %s: %w", key, err)
 	}
+	
 	var data map[string]float64
-	json.Unmarshal([]byte(val), &data)
+	if err := json.Unmarshal([]byte(val), &data); err != nil {
+		// Критично: данные повреждены, удаляем ключ чтобы не использовать мусор
+		if delErr := r.Client.Del(ctx, key).Err(); delErr != nil {
+			log.Printf("WARN: failed to delete corrupted cache key %s: %v", key, delErr)
+		}
+		return nil, fmt.Errorf("json unmarshal failed for key %s: %w", key, err)
+	}
+	
 	return data, nil
 }
 
-func (r *RedisClient) SetReport(ctx context.Context, userID int64, data map[string]float64) {
-	bytes, _ := json.Marshal(data)
-	r.Client.Set(ctx, fmt.Sprintf("report:%d", userID), bytes, 30*time.Second)
+// SetReport - теперь возвращает ошибку
+func (r *RedisClient) SetReport(ctx context.Context, userID int64, data map[string]float64) error {
+	key := fmt.Sprintf("report:%d", userID)
+	
+	bytes, err := json.Marshal(data)
+	if err != nil {
+		return fmt.Errorf("json marshal failed for user %d: %w", userID, err)
+	}
+	
+	if err := r.Client.Set(ctx, key, bytes, 30*time.Second).Err(); err != nil {
+		return fmt.Errorf("redis set failed for key %s: %w", key, err)
+	}
+	
+	return nil
 }
 
 func (r *RedisClient) GetBudgets(ctx context.Context, userID int64) ([]*pb.Budget, error) {
 	key := fmt.Sprintf("budgets:%d", userID)
 	val, err := r.Client.Get(ctx, key).Result()
+	
 	if err == redis.Nil {
-		return nil, nil
+		return nil, nil // Ключа нет
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("redis get failed for key %s: %w", key, err)
 	}
-
+	
 	var budgets []*pb.Budget
-	err = json.Unmarshal([]byte(val), &budgets)
-	return budgets, err
+	if err := json.Unmarshal([]byte(val), &budgets); err != nil {
+		// Удаляем поврежденные данные
+		if delErr := r.Client.Del(ctx, key).Err(); delErr != nil {
+			log.Printf("WARN: failed to delete corrupted cache key %s: %v", key, delErr)
+		}
+		return nil, fmt.Errorf("json unmarshal failed for key %s: %w", key, err)
+	}
+	
+	return budgets, nil
 }
 
-func (r *RedisClient) SetBudgets(ctx context.Context, userID int64, budgets []*pb.Budget) {
+// SetBudgets - исправлена обработка ошибок
+func (r *RedisClient) SetBudgets(ctx context.Context, userID int64, budgets []*pb.Budget) error {
 	key := fmt.Sprintf("budgets:%d", userID)
-	bytes, _ := json.Marshal(budgets)
-	r.Client.Set(ctx, key, bytes, 30*time.Second)
+	
+	bytes, err := json.Marshal(budgets)
+	if err != nil {
+		return fmt.Errorf("json marshal failed for user %d: %w", userID, err)
+	}
+	
+	if err := r.Client.Set(ctx, key, bytes, 30*time.Second).Err(); err != nil {
+		return fmt.Errorf("redis set failed for key %s: %w", key, err)
+	}
+	
+	return nil
 }
 
-func (r *RedisClient) InvalidateBudgets(ctx context.Context, userID int64) {
+// InvalidateBudgets - теперь возвращает ошибку
+func (r *RedisClient) InvalidateBudgets(ctx context.Context, userID int64) error {
 	key := fmt.Sprintf("budgets:%d", userID)
-	r.Client.Del(ctx, key)
-	fmt.Println("Cache INVALIDATED for budgets user", userID)
+	
+	if err := r.Client.Del(ctx, key).Err(); err != nil {
+		log.Printf("ERROR: failed to invalidate cache for key %s: %v", key, err)
+		return fmt.Errorf("redis del failed for key %s: %w", key, err)
+	}
+	
+	log.Printf("INFO: Cache invalidated for budgets user %d", userID)
+	return nil
 }
 CACHE_EOF
 
-# 6. Перепишем ledger/validation.go
 echo "6. Исправление ledger/validation.go..."
 cat > ledger/validation.go << 'VALIDATION_EOF'
 package main
@@ -567,7 +620,6 @@ func ValidateTransaction(amount float64, category string) error {
 }
 VALIDATION_EOF
 
-# 7. Перепишем ledger/validation_test.go
 echo "7. Исправление ledger/validation_test.go..."
 cat > ledger/validation_test.go << 'TEST_EOF'
 package main
@@ -625,7 +677,6 @@ func TestValidateTransaction(t *testing.T) {
 }
 TEST_EOF
 
-# 8. Обновим go.mod
 echo "8. Обновление go.mod..."
 cat > go.mod << 'MOD_EOF'
 module github.com/MariianUm/Go-project
@@ -705,4 +756,4 @@ services:
       - "50052:50052"
 COMPOSE_EOF
 
-echo "✅ Все файлы исправлены!"
+echo "Все файлы исправлены!"
